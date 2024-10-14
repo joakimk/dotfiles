@@ -94,10 +94,10 @@ alias xvset="agvtool new-marketing-version"  # Set user-visible version: xvset 2
 
 # Servers
 alias grace='sudo apachectl graceful'
-alias rst="touch tmp/restart.txt && echo touched tmp/restart.txt"  # Passenger
-alias res="touch tmp/restart.txt && echo touched tmp/restart.txt"  # Passenger
 
 alias hosts='sudo vim /etc/hosts'
+
+alias ke='kubectl get events -wA'
 
 # RVM
 alias gsd="rvm gemset delete"

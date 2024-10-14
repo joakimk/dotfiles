@@ -1,4 +1,5 @@
 #!/usr/bin/env ruby
+__END__
 unless $0.include?("macirb")
 
   require "rubygems"
@@ -6,7 +7,7 @@ unless $0.include?("macirb")
   if RUBY_VERSION[0,3] == "1.9"
     require "fileutils"
   else
-    require "ftools"
+    #require "ftools"
   end
 
   # Quick benchmarking
@@ -33,13 +34,13 @@ unless $0.include?("macirb")
   ARRAY = %w[one two three four five] unless defined?(ARRAY)
 
   # Enable lambda prompts. http://twitter.com/acetoxy/status/26734736005
-  class IRB::Irb
-    alias :original_prompt :prompt
-    def prompt(prompt, ltype, indent, line_no)
-      prompt = prompt.call if prompt.respond_to?(:call)
-      original_prompt(prompt, ltype, indent, line_no)
-    end
-  end
+  #class IRB::Irb
+  #  alias :original_prompt :prompt
+  #  def prompt(prompt, ltype, indent, line_no)
+  #    prompt = prompt.call if prompt.respond_to?(:call)
+  #    original_prompt(prompt, ltype, indent, line_no)
+  #  end
+  #end
 
   # E.g.:
   # 12:23:15 >> 
