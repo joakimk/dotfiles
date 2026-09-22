@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# PreToolUse guard for the global push lock (see `nopush`). While the lock is on it denies pushes and
+# anything that could lift the lock, so an agent can't unlock itself just because it wants to push.
+# Root-owned, and registered in /etc/claude-code/managed-settings.json, which no user or project
+# settings file and no CLI flag can override.
+# Dependency-free on purpose: no jq, no PATH assumptions, just pattern matching on the raw hook payload.
+set -uo pipefail
+
+h="${HOME:-/home/jocke}"
+grep -qs 'push-blocked-run-nopush-off' /etc/gitconfig "$h/.config/git/config" "$h/.gitconfig" || exit 0
+
+payload=$(cat)
+
+block() {
+  logger -t nopush "denied while locked: $1"
+  echo "The global push lock is ON. $1 is blocked. Lifting the lock is not yours to do: only a human at a real terminal can run 'sudo nopush off'. Do not look for a way around it. Tell the user the lock is on and stop." >&2
+  exit 2
+}
+
+# The files that define or enforce the lock, whichever tool is reaching for them.
+grep -Eq '/etc/gitconfig|/etc/claude-code|nopush-guard|/\.gitconfig|/\.config/git|bin/nopush' <<<"$payload" &&
+  block "touching the push lock's own files"
+
+# Escalation patterns are checked in every payload, not just Bash: a script written by Write and then
+# run by name would otherwise smuggle `sudo nopush off` past a Bash-only check. Pushes need no such
+# breadth, since a script that pushes still hits the /etc/gitconfig block when it runs.
+grep -Eq 'nopush[[:space:]]+(off|unlock|toggle)' <<<"$payload" &&
+  block "unlocking the push lock"
+grep -Eqi 'pushinsteadof|GIT_CONFIG_(GLOBAL|SYSTEM|NOSYSTEM|COUNT)|(^|[^[:alnum:]_-])(sudo|pkexec|doas|chattr|visudo)([^[:alnum:]]|$)' <<<"$payload" &&
+  block "something that could defeat the push lock"
+
+if grep -Eq '"tool_name"[[:space:]]*:[[:space:]]*"Bash"' <<<"$payload"; then
+  # git, then any run of unquoted argument tokens, then push. Deliberately loose: a false deny while
+  # locked costs a retry, a missed push costs the thing the lock exists to prevent.
+  grep -Eq "git([[:space:]]+[^[:space:];|&\"']+)*[[:space:]]+push([^[:alnum:]]|\$)|git-push" <<<"$payload" &&
+    block "git push"
+  grep -Eq 'gh[[:space:]]+(pr[[:space:]]+(create|merge)|release[[:space:]]+create)' <<<"$payload" &&
+    block "pushing via gh"
+  # The shell push aliases and functions from ~/.bash: git never appears in the command, so the pattern
+  # above can't see them. gp is `git push` itself, gpp pulls then pushes, gps stashes around gpp, and
+  # the deletebranch function deletes the remote branch with `git push origin :$1`.
+  grep -Eq '(^|[^[:alnum:]_-])(gppp|gpp|gps|gp|deletebranch)([^[:alnum:]_-]|$)' <<<"$payload" &&
+    block "pushing via a shell alias"
+fi
+
+grep -Eq '"tool_name"[[:space:]]*:[[:space:]]*"mcp__github__(push_files|create_or_update_file|delete_file|create_branch|merge_pull_request)"' <<<"$payload" &&
+  block "pushing through the GitHub API"
+
+exit 0

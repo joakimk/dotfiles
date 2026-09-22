@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Global push lock. Rewrites every push URL to a dead scheme, so `git push` fails in every repo on this
+# machine. Fetch/pull are unaffected, and --no-verify cannot bypass it (a pre-push hook can be, and a
+# repo-local core.hooksPath overrides one).
+# Toggling needs root so that nopush-guard, which denies Claude sudo while locked, keeps the toggle human-only.
+set -euo pipefail
+
+scheme="push-blocked-run-nopush-off"
+key="url.$scheme://.pushInsteadOf"
+prefixes=(https:// http:// ssh:// git:// git@ file:// / ../ ./)
+
+user="${SUDO_USER:-$USER}"
+home="$(getent passwd "$user" | cut -d: -f6)"
+system=/etc/gitconfig
+# /etc/gitconfig alone reaches only /usr/bin/git: the devbox build has its own sysconfdir and never reads it.
+# Every build reads the XDG file, and unlike ~/.gitconfig it is not a symlink into the dotfiles repo.
+xdg="$home/.config/git/config"
+scopes=("$system" "$xdg")
+# ~/.gitconfig is never written here, only watched: rules in it would be stale state that still blocks pushes.
+stale="$home/.gitconfig"
+
+is_locked() { grep -qs "$scheme" "${scopes[@]}" "$stale"; }
+need_root() { [ "$(id -u)" = 0 ] || { echo "needs root: sudo nopush $1" >&2; exit 77; }; }
+
+clear_rules() {
+  for f in "${scopes[@]}"; do
+    [ -f "$f" ] || continue
+    owner=$(stat -c '%u:%g' "$f")
+    git config --file "$f" --remove-section "url.$scheme://" 2>/dev/null || true
+    if [ -s "$f" ]; then chown "$owner" "$f"; else rm -f "$f"; fi
+  done
+}
+
+warn_stale() {
+  grep -qs "$scheme" "$stale" &&
+    echo "note: $stale also has block rules; clear with: git config --global --remove-section 'url.$scheme://'"
+}
+
+case "${1:-status}" in
+  on|lock)
+    need_root on
+    clear_rules
+    for f in "${scopes[@]}"; do
+      mkdir -p "$(dirname "$f")"
+      fresh=0; [ -e "$f" ] || fresh=1
+      for p in "${prefixes[@]}"; do git config --file "$f" --add "$key" "$p"; done
+      # A file created for the lock is root-owned on purpose: readable by git, not writable by the agent
+      # the lock exists to stop. A pre-existing file keeps its owner, so this never seizes your own config.
+      [ "$fresh" = 1 ] && { chown root:root "$f"; chmod 644 "$f"; }
+    done
+    echo "push LOCKED for every repo. fetch/pull still work. lift with: sudo nopush off"
+    ;;
+  off|unlock)
+    need_root off
+    clear_rules
+    is_locked && { echo "lock files cleared, but pushes are still blocked"; warn_stale; exit 1; }
+    echo "push unlocked"
+    ;;
+  status)
+    is_locked && echo "push LOCKED (sudo nopush off to lift)" || echo "push allowed"
+    warn_stale || true
+    ;;
+  check)
+    # Proves the lock reaches the git that actually runs, without pushing anything: a rewritten push URL
+    # is a push that dies on an unknown transport. Run it inside a repo.
+    for g in git /usr/bin/git; do
+      command -v "$g" >/dev/null 2>&1 || continue
+      printf '%-16s %-8s %s\n' "$(command -v "$g")" "$("$g" --version | cut -d' ' -f3)" \
+        "$("$g" remote -v 2>/dev/null | awk '/\(push\)$/ {print $2; exit}' || true)"
+    done
+    ;;
+  toggle)     if is_locked; then "$0" off; else "$0" on; fi ;;
+  is-locked)  is_locked ;;
+  attempts)   journalctl -t nopush --no-pager -n 50 ;;
+  install)
+    # The copies that run live outside $HOME: sudo's secure_path excludes ~/.bin, and the guard and its
+    # registration must be root-owned or the agent they constrain could edit them. Re-run after editing any of the three.
+    src=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+    sudo install -m 755 -o root -g root "$src/nopush" /usr/local/bin/nopush
+    sudo install -m 755 -o root -g root "$src/nopush-guard" /usr/local/bin/nopush-guard
+    sudo install -d -m 755 -o root -g root /etc/claude-code
+    sudo install -m 644 -o root -g root "$src/nopush-managed-settings.json" /etc/claude-code/managed-settings.json
+    echo "installed /usr/local/bin/nopush, /usr/local/bin/nopush-guard, /etc/claude-code/managed-settings.json"
+    ;;
+  *)          echo "usage: nopush [on|off|status|toggle|is-locked|check|attempts|install]" >&2; exit 64 ;;
+esac
