@@ -1,0 +1,46 @@
+# Adjustments for work machines. Installed as ~/.gitconfig.local by "make auctionet".
+[init]
+	defaultBranch = main
+[user]
+	email = joakim.kolsjo@auctionet.com
+[merge]
+	conflictStyle = zdiff3
+[rebase]
+	autoStash = true
+[credential "https://github.com"]
+	helper =
+	helper = !/devbox/tmp/devbox/binwrappers/gh auth git-credential
+[credential "https://gist.github.com"]
+	helper =
+	helper = !/devbox/tmp/devbox/binwrappers/gh auth git-credential
+[credential "https://git.heroku.com"]
+	helper = !heroku git:credentials
+[url "https://github.com/"]
+	insteadOf = git@github.com:
+[filter "lfs"]
+	process = git-lfs filter-process
+	required = true
+	clean = git-lfs clean -- %f
+	smudge = git-lfs smudge -- %f
+[core]
+	pager = delta-shebang
+[interactive]
+	diffFilter = delta --color-only
+[delta]
+	navigate = true
+	line-numbers = true
+	pager = less -R --mouse --wheel-lines=8
+	features = dark-theme
+[delta "dark-theme"]
+	dark = true
+	syntax-theme = OneHalfDark
+	minus-style = syntax "#3a1d21"
+	minus-emph-style = syntax bold "#6e2b33"
+	plus-style = syntax "#1b3323"
+	plus-emph-style = syntax bold "#2c5c3a"
+[delta "light-theme"]
+	light = true
+	syntax-theme = GitHub
+# Written by git-diff-theme-dark / git-diff-theme-light; overrides delta.features above.
+[include]
+	path = ~/.config/git/delta-theme

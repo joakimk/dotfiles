@@ -1,10 +1,22 @@
-IGNORE_FILES = ['Rakefile', 'README.markdown', '.gitignore', 'extras']
+IGNORE_FILES = ['Rakefile', 'Makefile', 'README.markdown', '.gitignore', 'extras']
+VARIANTS = [ "auctionet" ]
 FILES_NOT_USED_IN_SHARED_ENVIRONMENT = [ "gitconfig" ]
 
 def error(text) STDERR.puts "!  #{text}" end
 def info(text, prefix="*") STDOUT.puts "#{prefix}  #{text}" end
 def info_cmd(text) info(text, ">") end
 def info_rm(text) info(text, "x") end
+
+def variant_of(basename)
+  VARIANTS.find { |variant| basename.end_with?(".#{variant}") }
+end
+
+# A variant file like gitconfig.auctionet is installed as ~/.gitconfig.local.
+def destination_for(basename, variant)
+  name = variant ? "#{basename.delete_suffix(".#{variant}")}.local" : basename
+
+  File.expand_path("~/.#{name}")
+end
 
 desc "Install dotfiles."
 task :default => :install do
@@ -20,7 +32,18 @@ task :install do
     next if IGNORE_FILES.include?(basename)
     next if FILES_NOT_USED_IN_SHARED_ENVIRONMENT.include?(basename) && ENV["USER"] == "mob"
 
-    destination = File.expand_path("~/.#{basename}")
+    variant = variant_of(basename)
+    destination = destination_for(basename, variant)
+
+    if variant && ENV["VARIANT"] != variant
+      if File.symlink?(destination) && File.readlink(destination) == source
+        info_rm "Removing symlink #{destination} (not part of this variant)"
+        FileUtils.rm(destination)
+      end
+
+      next
+    end
+
     if File.symlink?(destination)
       symlink_to = File.readlink(destination)
       info_rm "Removing symlink #{destination} --> #{symlink_to}" if symlink_to != source

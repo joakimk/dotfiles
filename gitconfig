@@ -21,3 +21,6 @@
 	rebase = false
 [core]
 	excludesfile = ~/.gitignore
+# Machine-specific adjustments, if any.
+[include]
+	path = ~/.gitconfig.local

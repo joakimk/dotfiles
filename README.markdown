@@ -3,9 +3,11 @@
 ## Install
 
     # deps on ubuntu: sudo apt-get install ruby rake -y
-    git clone https://github.com/joakimk/dotfiles.git ~/.dotfiles && cd ~/.dotfiles && rake
+    git clone https://github.com/joakimk/dotfiles.git ~/.dotfiles && cd ~/.dotfiles && make
 
-This rake task will not replace existing files, but it will replace existing symlinks.
+This will not replace existing files, but it will replace existing symlinks.
+
+On a work machine, run `make auctionet` instead. It also links `gitconfig.auctionet` as `~/.gitconfig.local`, which `gitconfig` includes last so that it adjusts the personal defaults. Running `make` again removes that link.
 
 The dotfiles will be symlinked, e.g. `~/.bash_profile` symlinked to `~/.dotfiles/bash_profile`.
 
