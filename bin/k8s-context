@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Prints the current k8s context. Default output uses tmux color markup;
+# pass --plain for uncolored text (herdr strips escapes, so mismatch gets a "!!" marker).
+
+plain=false
+[[ "${1:-}" == "--plain" ]] && plain=true
+
+# herdr runs this with a bare PATH; pull in the devbox tool wrappers if missing.
+command -v kubectl >/dev/null 2>&1 || source /devbox/script/support/profile
+
+k_context=$(yq '.context' ~/.k/config)
+kubectl_context=$(kubectl config current-context)
+talosctl_context=$(talosctl -n 10.0.0.1 config info 2>/dev/null | grep -i '^Current context:' | awk -F': ' '{print $2}' | xargs)
+
+if [[ "$k_context" != "$kubectl_context" || "$kubectl_context" != "$talosctl_context" ]]; then
+  text="Context mismatch: kubectl: ${kubectl_context}, k: ${k_context}, talosctl: ${talosctl_context}"
+  if $plain; then
+    echo "!! ${text} !!"
+  else
+    [[ $(( ($(date +%s) / 2) % 2 )) -eq 0 ]] && color="red" || color="yellow"
+    echo "#[fg=${color},bold]${text}#[default]"
+  fi
+else
+  if $plain; then
+    echo "k8s: ${kubectl_context}"
+  else
+    case "$kubectl_context" in
+      "stack") color="green" ;;
+      "stack-staging") color="blue" ;;
+      *) color="white" ;;
+    esac
+    echo "#[fg=${color}]${kubectl_context}#[default]"
+  fi
+fi
