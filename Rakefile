@@ -1,4 +1,4 @@
-IGNORE_FILES = ['Rakefile', 'Makefile', 'README.markdown', '.gitignore', 'extras']
+IGNORE_FILES = ['Rakefile', 'Makefile', 'install.sh', 'README.markdown', '.gitignore', 'extras']
 VARIANTS = [ "auctionet" ]
 FILES_NOT_USED_IN_SHARED_ENVIRONMENT = [ "gitconfig" ]
 
@@ -48,6 +48,15 @@ task :install do
       symlink_to = File.readlink(destination)
       info_rm "Removing symlink #{destination} --> #{symlink_to}" if symlink_to != source
       FileUtils.rm(destination)
+    elsif File.exist?(destination) && !STDIN.tty?
+      backup = "#{destination}.backup"
+      if File.exist?(backup)
+        error "#{destination} exists and so does #{backup}. Skipping."
+        next
+      end
+
+      info_rm "Moving #{destination} to #{backup}."
+      FileUtils.mv(destination, backup)
     elsif File.exist?(destination)
       error "#{destination} exists. Will not automatically overwrite a non-symlink. Overwrite (y/n)?"
       print "? "
