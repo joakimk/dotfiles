@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Links the dotfiles into the home directory, e.g. ~/.vimrc -> ~/.dotfiles/vimrc.
+# Usage: script/install [variant]
+#
+# A variant file like gitconfig.auctionet is only linked, as ~/.gitconfig.local,
+# when that variant is given. Existing symlinks are replaced. Existing files are
+# only replaced after asking, or moved to <name>.backup when no one can answer.
+set -euo pipefail
+
+VARIANTS=(auctionet)
+IGNORED_FILES=(Makefile README.markdown install.sh script extras)
+
+selected_variant="${1:-}"
+repository=$(cd "$(dirname "$0")/.." && pwd)
+
+info_link() { echo ">  $1"; }
+info_remove() { echo "x  $1"; }
+error() { echo "!  $1" >&2; }
+
+contains() {
+  local wanted="$1"
+  shift
+
+  local item
+  for item in "$@"; do
+    [ "$item" = "$wanted" ] && return 0
+  done
+
+  return 1
+}
+
+variant_of() {
+  local name="$1"
+
+  local variant
+  for variant in "${VARIANTS[@]}"; do
+    if [[ "$name" == *".$variant" ]]; then
+      echo "$variant"
+      return
+    fi
+  done
+}
+
+# Returns 1 when the existing file should be kept.
+make_room_for() {
+  local destination="$1" source="$2"
+
+  if [ -L "$destination" ]; then
+    local link_target
+    link_target=$(readlink "$destination")
+    [ "$link_target" != "$source" ] && info_remove "Removing symlink $destination --> $link_target"
+    rm "$destination"
+  elif [ -e "$destination" ] && [ ! -t 0 ]; then
+    local backup="$destination.backup"
+    if [ -e "$backup" ]; then
+      error "$destination exists and so does $backup. Skipping."
+      return 1
+    fi
+
+    info_remove "Moving $destination to $backup."
+    mv "$destination" "$backup"
+  elif [ -e "$destination" ]; then
+    error "$destination exists. Will not automatically overwrite a non-symlink. Overwrite (y/n)?"
+    local answer
+    read -r -p "? " answer
+    if [[ ! "$answer" =~ ^[yY] ]]; then
+      return 1
+    fi
+
+    info_remove "Removing $destination."
+    rm -r "$destination"
+  fi
+}
+
+install_file() {
+  local name="$1"
+  local source="$repository/$name"
+
+  contains "$name" "${IGNORED_FILES[@]}" && return
+  [ "$name" = "gitconfig" ] && [ "${USER:-}" = "mob" ] && return
+
+  local variant destination
+  variant=$(variant_of "$name")
+  if [ -n "$variant" ]; then
+    destination="$HOME/.${name%."$variant"}.local"
+  else
+    destination="$HOME/.$name"
+  fi
+
+  if [ -n "$variant" ] && [ "$variant" != "$selected_variant" ]; then
+    if [ -L "$destination" ] && [ "$(readlink "$destination")" = "$source" ]; then
+      info_remove "Removing symlink $destination (not part of this variant)"
+      rm "$destination"
+    fi
+
+    return
+  fi
+
+  make_room_for "$destination" "$source" || return 0
+
+  ln --symbolic "$source" "$destination"
+  info_link "ln -s $source $destination"
+}
+
+if [ -n "$selected_variant" ] && ! contains "$selected_variant" "${VARIANTS[@]}"; then
+  error "Unknown variant $selected_variant, expected one of: ${VARIANTS[*]}"
+  exit 1
+fi
+
+cd "$repository"
+git submodule update --init
+
+for path in "$repository"/*; do
+  install_file "$(basename "$path")"
+done
