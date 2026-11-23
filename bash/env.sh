@@ -5,5 +5,7 @@ export GIT_EDITOR='vim'
 export ERL_AFLAGS="-kernel shell_history enabled"
 
 # Allow ctrl+s without locking the session when sshing
-bind -r '\C-s' || true
-stty -ixon
+if [[ $- == *i* ]]; then
+  bind -r '\C-s'
+  stty -ixon
+fi
