@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# Page git output through delta, highlighting files without an extension by their shebang line.
+set -euo pipefail
+
+usage() {
+  cat <<USAGE
+Usage: git config --global core.pager delta-shebang
+
+delta picks a language from the file name only, so a script like bin/deploy gets
+no syntax highlighting. This reads the shebang line of such files (from the
+working tree, else from the blob in the diff) and passes the matching language
+to delta as --default-language. Any arguments are passed on to delta.
+
+Paging follows the delta.pager and delta.navigate git config.
+USAGE
+}
+
+if [ "${1:-}" = "--help" ]; then
+  usage
+  exit 0
+fi
+
+navigate_pattern='^(commit|added:|removed:|renamed:|Δ|•)'
+
+highlight() {
+  local repository_root
+  repository_root=$(git rev-parse --show-toplevel 2>/dev/null || true)
+
+  local delta_command="delta --paging=never"
+  local argument
+  for argument in "$@"; do
+    delta_command+=" $(printf '%q' "$argument")"
+  done
+
+  awk -v repository_root="$repository_root" -v delta_command="$delta_command" '
+    BEGIN {
+      split("sh bash dash ksh zsh", shells, " ")
+      for (key in shells) extensions[shells[key]] = "sh"
+
+      extensions["ruby"] = "rb"
+      extensions["python"] = "py"
+      extensions["node"] = "js"
+      extensions["perl"] = "pl"
+      extensions["elixir"] = "exs"
+      extensions["awk"] = "awk"
+      extensions["gawk"] = "awk"
+
+      header_line = "^(old mode|new mode|deleted file mode|new file mode|similarity index|dissimilarity index|rename from|rename to|copy from|copy to) "
+    }
+
+    function shebang_language(line,    words, count, position, name) {
+      if (line !~ /^#!/) return "none"
+
+      sub(/^#![ \t]*/, "", line)
+      count = split(line, words, /[ \t]+/)
+
+      for (position = 1; position <= count; position++) {
+        name = words[position]
+        sub(/^.*\//, "", name)
+        if (name != "env" && name !~ /^-/ && name !~ /=/) break
+      }
+
+      sub(/[0-9.]+$/, "", name)
+
+      return (name in extensions) ? extensions[name] : "none"
+    }
+
+    function first_line_of_blob(blob,    command, line) {
+      if (blob !~ /^[0-9a-f]+$/ || blob ~ /^0+$/) return ""
+
+      line = ""
+      command = "git cat-file -p " blob " 2>/dev/null"
+      command | getline line
+      close(command)
+
+      return line
+    }
+
+    function language_of(path, new_blob, old_blob,    file, line) {
+      file = (repository_root == "") ? path : repository_root "/" path
+      line = ""
+
+      if ((getline line < file) < 0) line = ""
+      close(file)
+
+      if (line == "") line = first_line_of_blob(new_blob)
+      if (line == "") line = first_line_of_blob(old_blob)
+
+      return shebang_language(line)
+    }
+
+    # language is "" when delta works it out from the file name, "none" for no default.
+    function send(text, language) {
+      if (language != "" && language != current_language) {
+        if (command != "") close(command)
+        command = ""
+        current_language = language
+      }
+
+      if (command == "") {
+        if (current_language == "") current_language = "none"
+        command = delta_command
+        if (current_language != "none") command = command " --default-language " current_language
+      }
+
+      print text | command
+    }
+
+    function send_pending(new_blob, old_blob) {
+      send(pending, language_of(pending_path, new_blob, old_blob))
+      pending = ""
+    }
+
+    {
+      plain = $0
+      if (pending != "" || index(plain, "diff --") > 0) gsub(/\033\[[0-9;]*[mK]/, "", plain)
+    }
+
+    pending != "" && match(plain, /^index ([0-9a-f]+)[0-9a-f,]*\.\.([0-9a-f]+)/, blobs) {
+      pending = pending "\n" $0
+      send_pending(blobs[2], blobs[1])
+      next
+    }
+
+    pending != "" && plain ~ header_line {
+      pending = pending "\n" $0
+      next
+    }
+
+    pending != "" {
+      send_pending("", "")
+    }
+
+    match(plain, /^diff --git .* [a-z]\/(.*)$/, parts) || match(plain, /^diff --(cc|combined) (.*)$/, parts) {
+      path = (parts[2] != "") ? parts[2] : parts[1]
+      name = path
+      sub(/^.*\//, "", name)
+
+      if (name ~ /^\.?[^.]+$/) {
+        pending = $0
+        pending_path = path
+        next
+      }
+    }
+
+    {
+      send($0, "")
+    }
+
+    END {
+      if (pending != "") send_pending("", "")
+      if (command != "") close(command)
+    }
+  '
+}
+
+navigate_history_file() {
+  local history_file="${XDG_DATA_HOME:-$HOME/.local/share}/delta/lesshst"
+  mkdir -p "$(dirname "$history_file")"
+
+  {
+    cat "${LESSHISTFILE:-$HOME/.lesshst}" 2>/dev/null || printf '.less-history-file:\n'
+    printf '.search\n"%s\n' "$navigate_pattern"
+  } > "$history_file"
+
+  echo "$history_file"
+}
+
+page() {
+  local pager
+  pager=$(git config delta.pager || echo "less -R")
+
+  if [ "$(git config --type=bool delta.navigate || true)" = "true" ]; then
+    LESSHISTFILE=$(navigate_history_file)
+    export LESSHISTFILE
+  fi
+
+  sh -c "$pager"
+}
+
+if [ -t 1 ]; then
+  # delta writes to a pipe here, so it cannot measure the terminal itself.
+  highlight --width "$(tput cols)" "$@" | page
+else
+  highlight "$@"
+fi

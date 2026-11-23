@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Switch delta between the dark-theme and light-theme features in gitconfig.
+# Usage: git-diff-theme dark|light  (or git-diff-theme-dark / git-diff-theme-light)
+set -euo pipefail
+
+theme="${1:-}"
+case "$theme" in
+  dark|light) ;;
+  *) echo "usage: $(basename "$0") dark|light" >&2; exit 1 ;;
+esac
+
+file="$HOME/.config/git/delta-theme"
+mkdir -p "$(dirname "$file")"
+git config --file "$file" delta.features "$theme-theme"
+echo "git diff theme: $theme"
