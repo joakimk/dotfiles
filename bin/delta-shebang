@@ -20,6 +20,14 @@ if [ "${1:-}" = "--help" ]; then
   exit 0
 fi
 
+if ! command -v delta >/dev/null; then
+  if [ -t 1 ]; then
+    exec less -R
+  else
+    exec cat
+  fi
+fi
+
 navigate_pattern='^(commit|added:|removed:|renamed:|Δ|•)'
 
 highlight() {

@@ -7,6 +7,9 @@ export PATH=.bundle/bin:$PATH
 # Scripts
 export PATH=$HOME/.scripts:/usr/local/bin:$PATH
 
+# Scripts from the dotfiles
+export PATH=$HOME/.bin:$PATH
+
 # Python
 export PATH=/usr/local/Cellar/python/2.6.5/bin:$PATH
 
