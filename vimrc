@@ -95,6 +95,9 @@ let g:ctrlp_custom_ignore = '\v[\/](deps|_build|node_modules|elm-stuff|priv\/sta
 " projects that has nested git directories.
 let g:ctrlp_working_path_mode = 0
 
+" Syntax highlighting in fenced markdown code blocks
+let g:markdown_fenced_languages = ['bash=sh', 'ruby', 'javascript', 'elixir', 'python', 'html', 'css', 'json=javascript']
+
 " Vim-mix-format
 let g:mix_format_on_save = 1
 let g:mix_format_silent_errors = 1
